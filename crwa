@@ -1,0 +1,221 @@
+-- LocalScript inside StarterGui
+
+local UserInputService = game:GetService("UserInputService")
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+
+local player = Players.LocalPlayer
+local character = player.Character or player.CharacterAdded:Wait()
+local humanoid = character:WaitForChild("Humanoid")
+
+-- Refresh character when respawned
+local function onCharacterAdded(char)
+    character = char
+    humanoid = char:WaitForChild("Humanoid")
+end
+player.CharacterAdded:Connect(onCharacterAdded)
+
+-- SETTINGS
+local correctKey = "iluvu"
+local keyUnlocked = false
+local targeting = false
+local smoothTargeting = false
+local target = nil
+local highlight = nil
+
+--------------------------------------------------
+-- GUI SETUP
+--------------------------------------------------
+local screenGui = Instance.new("ScreenGui")
+screenGui.Name = "KeySystemGui"
+screenGui.ResetOnSpawn = false
+screenGui.Parent = player:WaitForChild("PlayerGui")
+
+local frame = Instance.new("Frame")
+frame.Size = UDim2.new(0, 300, 0, 220)
+frame.Position = UDim2.new(0.5, -150, 0.5, -110)
+frame.BackgroundColor3 = Color3.fromRGB(30, 30, 30)
+frame.BackgroundTransparency = 0.1
+frame.Parent = screenGui
+
+local corner = Instance.new("UICorner")
+corner.CornerRadius = UDim.new(0, 15)
+corner.Parent = frame
+
+local title = Instance.new("TextLabel")
+title.Size = UDim2.new(1, 0, 0, 40)
+title.BackgroundTransparency = 1
+title.Text = "🔑 Key System"
+title.Font = Enum.Font.GothamBold
+title.TextColor3 = Color3.fromRGB(255, 255, 255)
+title.TextSize = 20
+title.Parent = frame
+
+local textbox = Instance.new("TextBox")
+textbox.Size = UDim2.new(0.9, 0, 0, 40)
+textbox.Position = UDim2.new(0.05, 0, 0.25, 0)
+textbox.PlaceholderText = "Enter Key Here..."
+textbox.Text = ""
+textbox.Font = Enum.Font.Gotham
+textbox.TextColor3 = Color3.fromRGB(255, 255, 255)
+textbox.TextSize = 18
+textbox.BackgroundColor3 = Color3.fromRGB(50, 50, 50)
+textbox.Parent = frame
+
+local boxCorner = Instance.new("UICorner")
+boxCorner.CornerRadius = UDim.new(0, 10)
+boxCorner.Parent = textbox
+
+-- Get Key Button
+local getKeyBtn = Instance.new("TextButton")
+getKeyBtn.Size = UDim2.new(0.9, 0, 0, 40)
+getKeyBtn.Position = UDim2.new(0.05, 0, 0.5, 0)
+getKeyBtn.Text = "Get Key"
+getKeyBtn.Font = Enum.Font.GothamBold
+getKeyBtn.TextSize = 18
+getKeyBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+getKeyBtn.BackgroundColor3 = Color3.fromRGB(0, 120, 255)
+getKeyBtn.Parent = frame
+
+local getKeyCorner = Instance.new("UICorner")
+getKeyCorner.CornerRadius = UDim.new(0, 10)
+getKeyCorner.Parent = getKeyBtn
+
+-- Check Key Button
+local checkKeyBtn = Instance.new("TextButton")
+checkKeyBtn.Size = UDim2.new(0.9, 0, 0, 40)
+checkKeyBtn.Position = UDim2.new(0.05, 0, 0.7, 0)
+checkKeyBtn.Text = "Check Key"
+checkKeyBtn.Font = Enum.Font.GothamBold
+checkKeyBtn.TextSize = 18
+checkKeyBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+checkKeyBtn.BackgroundColor3 = Color3.fromRGB(0, 200, 100)
+checkKeyBtn.Parent = frame
+
+local checkKeyCorner = Instance.new("UICorner")
+checkKeyCorner.CornerRadius = UDim.new(0, 10)
+checkKeyCorner.Parent = checkKeyBtn
+
+local result = Instance.new("TextLabel")
+result.Size = UDim2.new(1, 0, 0, 30)
+result.Position = UDim2.new(0, 0, 0.9, 0)
+result.BackgroundTransparency = 1
+result.Text = ""
+result.Font = Enum.Font.Gotham
+result.TextColor3 = Color3.fromRGB(255, 255, 255)
+result.TextSize = 16
+result.Parent = frame
+
+--------------------------------------------------
+-- FUNCTIONS
+--------------------------------------------------
+local function getNearestPlayer()
+    local nearest, shortestDist = nil, math.huge
+    for _, otherPlayer in ipairs(Players:GetPlayers()) do
+        if otherPlayer ~= player and otherPlayer.Character and otherPlayer.Character:FindFirstChild("HumanoidRootPart") then
+            local hrp = otherPlayer.Character.HumanoidRootPart
+            local dist = (hrp.Position - character.HumanoidRootPart.Position).Magnitude
+            if dist < shortestDist then
+                shortestDist = dist
+                nearest = otherPlayer
+            end
+        end
+    end
+    return nearest
+end
+
+local function applyHighlight(targetPlayer)
+    if not targetPlayer.Character then return end
+    if highlight then highlight:Destroy() end
+    highlight = Instance.new("Highlight")
+    highlight.FillColor = Color3.fromRGB(0, 255, 0)
+    highlight.OutlineColor = Color3.fromRGB(0, 255, 0)
+    highlight.FillTransparency = 0.7
+    highlight.OutlineTransparency = 0
+    highlight.Adornee = targetPlayer.Character
+    highlight.Parent = targetPlayer.Character
+end
+
+local function removeHighlight()
+    if highlight then highlight:Destroy() end
+    highlight = nil
+end
+
+--------------------------------------------------
+-- LOCK-ON LOOP
+--------------------------------------------------
+RunService.RenderStepped:Connect(function(deltaTime)
+    if (targeting or smoothTargeting) and target and target.Character and target.Character:FindFirstChild("HumanoidRootPart") then
+        local hrp = target.Character.HumanoidRootPart
+        local myHRP = character:FindFirstChild("HumanoidRootPart")
+        if not myHRP then return end
+
+        local lookAt = Vector3.new(hrp.Position.X, myHRP.Position.Y, hrp.Position.Z)
+
+        if targeting then
+            myHRP.CFrame = CFrame.new(myHRP.Position, lookAt)
+        elseif smoothTargeting then
+            local currentLook = myHRP.CFrame.LookVector
+            local desiredLook = (lookAt - myHRP.Position).Unit
+            local newLook = currentLook:Lerp(desiredLook, deltaTime * 15)
+            myHRP.CFrame = CFrame.new(myHRP.Position, myHRP.Position + newLook)
+        end
+    end
+end)
+
+--------------------------------------------------
+-- BUTTONS
+--------------------------------------------------
+getKeyBtn.MouseButton1Click:Connect(function()
+    -- Copy link to clipboard
+    setclipboard("https://rkns.link/o0r1h")
+    result.Text = "✅ COPIED"
+    result.TextColor3 = Color3.fromRGB(0, 255, 0)
+end)
+
+checkKeyBtn.MouseButton1Click:Connect(function()
+    if textbox.Text == correctKey then
+        keyUnlocked = true
+        result.Text = "✅ Correct Key!"
+        result.TextColor3 = Color3.fromRGB(0, 255, 0)
+        task.wait(1)
+        screenGui.Enabled = false
+        print("Key unlocked. Lock-on system is now active.")
+    else
+        result.Text = "❌ Incorrect Key!"
+        result.TextColor3 = Color3.fromRGB(255, 0, 0)
+    end
+end)
+
+--------------------------------------------------
+-- INPUT (only works if keyUnlocked = true)
+--------------------------------------------------
+UserInputService.InputBegan:Connect(function(input, gameProcessed)
+    if gameProcessed or not keyUnlocked then return end
+
+    if input.KeyCode == Enum.KeyCode.T then
+        if targeting then
+            targeting, target = false, nil
+            removeHighlight()
+        else
+            target = getNearestPlayer()
+            if target then
+                targeting, smoothTargeting = true, false
+                applyHighlight(target)
+            end
+        end
+    end
+
+    if input.KeyCode == Enum.KeyCode.Y then
+        if smoothTargeting then
+            smoothTargeting, target = false, nil
+            removeHighlight()
+        else
+            target = getNearestPlayer()
+            if target then
+                smoothTargeting, targeting = true, false
+                applyHighlight(target)
+            end
+        end
+    end
+end)
